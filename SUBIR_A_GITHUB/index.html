@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>DRAGON BALL: FIGHTERZ 2D HD (Sprites Anime Reales)</title>
+</head>
+<body>
+  <div id="app">
+    <canvas id="canvas3d"></canvas>
+
+    <!-- Main Menu / Character Select Overlay -->
+    <div id="screen-select" class="overlay active">
+      <div class="header">
+        <div class="badge">★ MOTOR 2D HD ESTILO FIGHTERZ (SPRITES ANIME REALES • 60 FPS) ★</div>
+        <h1>DRAGON BALL: FIGHTERZ 2D HD</h1>
+        <p>Sprites Anime HD • Auras y Rayos • Super Dash • Combos Aéreos • Laboratorio de Entrenamiento</p>
+      </div>
+
+      <div class="select-panel">
+        <div class="col">
+          <div class="col-title p1">TU GUERRERO (J1)</div>
+          <div id="p1-grid" class="char-grid"></div>
+        </div>
+        <div class="col mid">
+          <div class="col-title">ESCENARIO 2.5D</div>
+          <div id="stage-btns" class="stage-btns">
+            <button class="stg-btn active" data-stage="tournament_of_power">Torneo del Poder</button>
+            <button class="stg-btn" data-stage="namek">Planeta Namek</button>
+            <button class="stg-btn" data-stage="wasteland">Yermo Rocoso</button>
+            <button class="stg-btn" data-stage="time_chamber">Hab. del Tiempo</button>
+          </div>
+          <div class="mode-btns">
+            <button class="mode-btn active" data-mode="combat">⚡ Combate Versus</button>
+            <button class="mode-btn" data-mode="training">🌀 Entrenamiento</button>
+          </div>
+          <button id="btn-play" class="btn-play">🔥 ¡FIGHT! (ENTRAR AL COMBATE)</button>
+          <div class="controls-mini">
+            <span><kbd>A</kbd>/<kbd>D</kbd> Mover</span>
+            <span><kbd>W</kbd> Saltar (×2)</span>
+            <span><kbd>S</kbd> Agachar</span>
+            <span><kbd>J</kbd> Auto-Combo</span>
+            <span><kbd>K</kbd> Lanzar 2H</span>
+            <span><kbd>L</kbd> Ráfaga Ki</span>
+            <span><kbd>Q</kbd> Super Dash</span>
+            <span><kbd>Espacio</kbd> Vanish</span>
+            <span><kbd>U</kbd>/<kbd>I</kbd>/<kbd>O</kbd> Súpers</span>
+            <span><kbd>E</kbd> Cargar Ki / Sparking!</span>
+            <span><kbd>T</kbd> Transformar</span>
+            <span><kbd>Shift</kbd> Bloquear</span>
+          </div>
+        </div>
+        <div class="col">
+          <div class="col-title p2">RIVAL (IA)</div>
+          <div id="p2-grid" class="char-grid"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Battle HUD -->
+    <div id="hud" class="hud">
+      <div class="hud-top">
+        <div class="fighter-bar p1">
+          <div class="name-row"><span id="p1-name">GOKU</span><span id="p1-form" class="form-tag">BASE</span></div>
+          <div class="hp-bg"><div id="p1-hp-trail" class="hp-trail"></div><div id="p1-hp" class="hp-fill"></div><span id="p1-hp-txt" class="bar-txt">1050</span></div>
+          <div class="ki-row">
+            <div class="ki-bg"><div id="p1-ki-trail" class="ki-trail"></div><div id="p1-ki" class="ki-fill"></div></div>
+            <span id="p1-ki-txt">50%</span>
+          </div>
+          <div class="stock-row"><span class="stock">★ HAB <strong id="p1-stock">2</strong></span><span id="p1-spark" class="spark-pill">🔥 SPARKING!</span></div>
+        </div>
+
+        <div class="center-box">
+          <div id="hud-fps" class="fps">60 FPS</div>
+          <div id="hud-timer" class="timer">99</div>
+          <div class="center-btns">
+            <button id="btn-touch" class="sm-btn">📱</button>
+            <button id="btn-menu" class="sm-btn">🏠</button>
+          </div>
+        </div>
+
+        <div class="fighter-bar p2">
+          <div class="name-row"><span id="p2-form" class="form-tag">BASE</span><span id="p2-name">VEGETA</span></div>
+          <div class="hp-bg"><div id="p2-hp-trail" class="hp-trail"></div><div id="p2-hp" class="hp-fill"></div><span id="p2-hp-txt" class="bar-txt">1040</span></div>
+          <div class="ki-row">
+            <span id="p2-ki-txt">50%</span>
+            <div class="ki-bg"><div id="p2-ki-trail" class="ki-trail"></div><div id="p2-ki" class="ki-fill"></div></div>
+          </div>
+          <div class="stock-row p2"><span id="p2-spark" class="spark-pill">🔥 SPARKING!</span><span class="stock">★ HAB <strong id="p2-stock">2</strong></span></div>
+        </div>
+      </div>
+
+      <div id="combo-p1" class="combo"><div id="combo-hits">0</div><span>HITS COMBO!</span><small id="combo-dmg">0 DAÑO</small></div>
+      <div id="announcer" class="announcer"></div>
+
+      <!-- Training Mode Lab Panel -->
+      <div id="training-lab" class="training-lab">
+        <div class="lab-head">
+          <span>🌀 LAB. ENTRENAMIENTO</span>
+          <button id="lab-toggle" title="Minimizar">−</button>
+        </div>
+        <div class="lab-body">
+          <label class="lab-row"><span>Regenerar Vida</span><input id="opt-heal" type="checkbox" checked /></label>
+          <label class="lab-row"><span>Ki Infinito (100%)</span><input id="opt-ki" type="checkbox" /></label>
+          <label class="lab-row"><span>Transf. Libre (0 Ki)</span><input id="opt-tf" type="checkbox" /></label>
+          <select id="opt-dummy" class="lab-select">
+            <option value="idle">Rival: Quieto (Combos)</option>
+            <option value="guard">Rival: Bloquear Todo</option>
+            <option value="jump">Rival: Saltando (Aéreo)</option>
+            <option value="ai">Rival: IA Activa</option>
+          </select>
+          <div class="lab-btns">
+            <button id="btn-tf-rival">⚡ Transf. Rival</button>
+            <button id="btn-reset-pos">🔄 Reiniciar Pos.</button>
+            <button id="btn-swap-chars" class="full">👥 Cambiar Personajes</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Dramatic Close-Up Lower-Left Card (Never blocks the fighter!) -->
+      <div id="cine-card" class="cine-card">
+        <div id="cine-tag" class="cine-tag">⚡ TRANSFORMACIÓN</div>
+        <div id="cine-title" class="cine-title">SUPER SAIYAN</div>
+        <div id="cine-quote" class="cine-quote"></div>
+      </div>
+
+      <!-- Desktop Action Bar -->
+      <div id="action-dock" class="action-dock">
+        <div class="skills">
+          <button data-act="light"><kbd>J</kbd>Combo</button>
+          <button data-act="heavy"><kbd>K</kbd>Lanzar 2H</button>
+          <button data-act="kiblast"><kbd>L</kbd>Ráfaga Ki</button>
+          <button data-act="sp1"><kbd>U</kbd><span id="lbl-sp1">Súper 1</span></button>
+          <button data-act="sp2"><kbd>I</kbd><span id="lbl-sp2">Súper 2</span></button>
+          <button data-act="ult" class="ult"><kbd>O</kbd><span id="lbl-ult">Súper Nv.3</span></button>
+          <button data-act="charge"><kbd>E</kbd>Cargar Ki</button>
+          <button data-act="dash"><kbd>Q</kbd>Super Dash</button>
+          <button data-act="vanish"><kbd>Esp</kbd>Vanish</button>
+          <button data-act="transform"><kbd>T</kbd>Transf.</button>
+        </div>
+        <div id="tf-list" class="tf-list"></div>
+      </div>
+
+      <!-- Mobile Touch Controls -->
+      <div id="touch-ui" class="touch-ui">
+        <div id="joy-zone" class="joy-zone"><div class="joy-base"><div id="joy-knob" class="joy-knob"></div></div></div>
+        <div class="touch-btns">
+          <button data-t="ult" class="t-ult">NV.3</button>
+          <button data-t="sp1">SÚP 1</button>
+          <button data-t="sp2">SÚP 2</button>
+          <button data-t="transform" class="t-tf">⚡ TF</button>
+          <button data-t="light" class="t-atk">GOLPE</button>
+          <button data-t="heavy" class="t-hvy">2H</button>
+          <button data-t="kiblast">KI</button>
+          <button data-t="charge" class="t-chg">CARGAR</button>
+          <button data-t="dash">S.DASH</button>
+          <button data-t="vanish">VANISH</button>
+          <button data-t="jump">SALTAR</button>
+          <button data-t="guard">GUARD</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
