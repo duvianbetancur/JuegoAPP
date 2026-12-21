@@ -225,7 +225,7 @@ export const ROSTER_3D: FighterDef3D[] = [
   },
   {
     id: 'cell', name: 'CELL PERFECTO', saga: 'DBZ', hp: 1120, scale: 1.06, bulk: 1.04,
-    skin: 0x62c44d, giPrimary: 0x1a1e26, giSecondary: 0x3b8c36, belt: 0x1a1e26, boots: 0x262b36, hasTail: true, hairStyle: 'piccolo',
+    skin: 0x62c44d, giPrimary: 0x52b843, giSecondary: 0x1e2430, belt: 0x1e2430, boots: 0x1d2e22, hasTail: true, hairStyle: 'piccolo',
     moves: {
       sp1: { name: 'Kamehameha Perfecto', type: 'beam', ki: 25, dmg: 148, color: 0x00e5ff, shout: '¡KAMEHAMEHA!' },
       sp2: { name: 'Barrera Perfecta', type: 'rush', ki: 30, dmg: 158, color: 0x76ff03, shout: '¡INÚTIL!' },
@@ -234,19 +234,6 @@ export const ROSTER_3D: FighterDef3D[] = [
     forms: [
       { id: 'perfect', name: 'Forma Perfecta', short: 'Perfecto', kiCost: 0, hairColor: 0x222630, eyeColor: 0xff1744, auraColor: 0xffea00, hairMode: 'bald', atkMult: 1.12, spdMult: 1.12, quote: '"Soy la perfección absoluta."' },
       { id: 'super_perfect', name: 'Súper Perfecto', short: 'S. Perfecto', kiCost: 48, hairColor: 0x222630, eyeColor: 0xff1744, auraColor: 0xffd600, hairMode: 'bald', lightning: true, atkMult: 1.54, spdMult: 1.3, quote: '"¡Siente mi poder renovado!"' }
-    ]
-  },
-  {
-    id: 'kid_buu', name: 'KID BUU', saga: 'DBZ', hp: 1020, scale: 0.86, bulk: 0.9,
-    skin: 0xff7eb6, giPrimary: 0xeef2f8, giSecondary: 0x141720, belt: 0xffca28, boots: 0x141720, hairStyle: 'jiren',
-    moves: {
-      sp1: { name: 'Kamehameha Rosa', type: 'beam', ki: 24, dmg: 145, color: 0xff4081, shout: '¡GYYYAAAH!' },
-      sp2: { name: 'Bola Mística', type: 'rush', ki: 28, dmg: 156, color: 0xff80ab, shout: '¡JAJAJAJA!' },
-      ult: { name: 'Explosión Planetaria', type: 'orb', ki: 72, dmg: 355, color: 0xff1744, isUlt: true, shout: '¡BOOOOM!' }
-    },
-    forms: [
-      { id: 'base', name: 'Kid Buu', short: 'Kid Buu', kiCost: 0, hairColor: 0xff7eb6, eyeColor: 0xff1744, auraColor: 0xff4081, hairMode: 'bald', shirtless: true, atkMult: 1.16, spdMult: 1.24, quote: '"¡Gyaaaahaha!"' },
-      { id: 'rage', name: 'Pura Maldad', short: 'MÁXIMO', kiCost: 46, hairColor: 0xff5c9e, eyeColor: 0xffea00, auraColor: 0xff1744, hairMode: 'bald', shirtless: true, lightning: true, atkMult: 1.54, spdMult: 1.38, quote: '"¡DESTRUCCIÓN!"' }
     ]
   },
   {
@@ -273,46 +260,6 @@ export const ROSTER_3D: FighterDef3D[] = [
     forms: [
       { id: 'base', name: 'Dios Destructor', short: 'Dios', kiCost: 0, hairColor: 0x9b72c4, eyeColor: 0xffea00, auraColor: 0xaa00ff, hairMode: 'piccolo', atkMult: 1.22, spdMult: 1.2, quote: '"¿Me harás usar el 10%?"' },
       { id: 'hakai', name: 'Poder Hakai', short: 'HAKAI', kiCost: 58, hairColor: 0x9b72c4, eyeColor: 0xffea00, auraColor: 0xd500f9, hairMode: 'piccolo', lightning: true, atkMult: 1.66, spdMult: 1.38, quote: '"¡HAKAI!"' }
-    ]
-  },
-  {
-    id: 'hit', name: 'HIT (ASESINO)', saga: 'DBS', hp: 1050, scale: 1.05, bulk: 0.96,
-    skin: 0x8e6fa8, giPrimary: 0x2b244d, giSecondary: 0x141724, belt: 0x00bcd4, boots: 0x141724, hairStyle: 'jiren',
-    moves: {
-      sp1: { name: 'Salto Temporal', type: 'rush', ki: 24, dmg: 154, color: 0x00e5ff, shout: '¡TIEMPO DETENIDO!' },
-      sp2: { name: 'Onda Invisible', type: 'beam', ki: 28, dmg: 150, color: 0xb388ff, shout: '¡ES MI TRABAJO!' },
-      ult: { name: '¡PRISIÓN DEL TIEMPO!', type: 'rush', ki: 75, dmg: 365, color: 0x7c4dff, isUlt: true, shout: '¡SIGO MEJORANDO!' }
-    },
-    forms: [
-      { id: 'base', name: 'Salto Temporal', short: 'Base', kiCost: 0, hairColor: 0x8e6fa8, eyeColor: 0xff1744, auraColor: 0x7c4dff, hairMode: 'bald', atkMult: 1.18, spdMult: 1.28, quote: '"El tiempo no espera."' },
-      { id: 'pure', name: 'Progreso Puro', short: 'MÁXIMO', kiCost: 52, hairColor: 0x8e6fa8, eyeColor: 0xff1744, auraColor: 0x00e5ff, hairMode: 'bald', lightning: true, atkMult: 1.58, spdMult: 1.44, quote: '"¡Salto Temporal a 0.5s!"' }
-    ]
-  },
-  {
-    id: 'kefla', name: 'KEFLA', saga: 'DBS', hp: 1040, scale: 0.94, bulk: 0.9,
-    skin: 0xf3c3a0, giPrimary: 0xd81b60, giSecondary: 0x262936, belt: 0xffca28, boots: 0x262936, hairStyle: 'broly',
-    moves: {
-      sp1: { name: 'Gigantic Ray', type: 'beam', ki: 25, dmg: 148, color: 0x00e676, shout: '¡TOMA ESTO!' },
-      sp2: { name: 'Aceleración Salvaje', type: 'rush', ki: 30, dmg: 162, color: 0xff4081, shout: '¡SOY INVENCIBLE!' },
-      ult: { name: 'Gigantic Burst', type: 'beam', ki: 75, dmg: 365, color: 0x76ff03, isUlt: true, shout: '¡TE HARÉ CENIZAS!' }
-    },
-    forms: [
-      { id: 'base', name: 'Kefla Base', short: 'Base', kiCost: 0, hairColor: 0x141722, eyeColor: 0x111522, auraColor: 0x69f0ae, hairMode: 'spiky', atkMult: 1.1, spdMult: 1.18, quote: '"¡Siento un poder infinito!"' },
-      { id: 'ssj', name: 'Super Saiyan', short: 'SSJ', kiCost: 34, hairColor: 0x76ff03, eyeColor: 0x00e676, auraColor: 0x00e676, hairMode: 'spiky', lightning: true, atkMult: 1.42, spdMult: 1.3, quote: '"¡Esto es genial!"' },
-      { id: 'ssj2', name: 'Super Saiyan 2', short: 'SSJ2', kiCost: 58, hairColor: 0x3aff72, eyeColor: 0x00e676, auraColor: 0xff1744, hairMode: 'ssj2', lightning: true, atkMult: 1.62, spdMult: 1.4, quote: '"¡NADIE ME DETIENE!"' }
-    ]
-  },
-  {
-    id: 'android17', name: 'ANDROIDE 17', saga: 'DBS', hp: 1030, scale: 0.96, bulk: 0.92,
-    skin: 0xf4c8a6, giPrimary: 0x2e7d32, giSecondary: 0x141720, belt: 0xff6d00, boots: 0x141720, hairStyle: 'trunks',
-    moves: {
-      sp1: { name: 'Barrera Fotónica', type: 'orb', ki: 24, dmg: 142, color: 0x00e676, shout: '¡BARRERA!' },
-      sp2: { name: 'Aceleración Infinita', type: 'rush', ki: 28, dmg: 158, color: 0x00e5ff, shout: '¡NO BAJES LA GUARDIA!' },
-      ult: { name: 'Súper Voltio Eléctrico', type: 'beam', ki: 72, dmg: 350, color: 0x00e676, isUlt: true, shout: '¡ENERGÍA INFINITA!' }
-    },
-    forms: [
-      { id: 'base', name: 'Guardabosques', short: 'Base', kiCost: 0, hairColor: 0x141722, eyeColor: 0x00b0ff, auraColor: 0x00e676, hairMode: 'base', atkMult: 1.12, spdMult: 1.2, quote: '"Energía ilimitada."' },
-      { id: 'mvp', name: 'MVP del Torneo', short: 'MVP', kiCost: 48, hairColor: 0x141722, eyeColor: 0x00e5ff, auraColor: 0x00e5ff, hairMode: 'base', lightning: true, atkMult: 1.52, spdMult: 1.34, quote: '"¡Ganaré por el Universo 7!"' }
     ]
   },
   {
