@@ -173,6 +173,10 @@ $('btn-play').onclick = () => {
   screenSelect.classList.remove('active');
   hudEl.classList.add('active');
   trainingLab.classList.toggle('show', selectedMode === 'training');
+  if (selectedMode === 'training' && window.innerHeight < 540) {
+    trainingLab.classList.add('collapsed');
+    $('lab-toggle').textContent = '+';
+  }
   combat.startMatch(selectedP1, selectedP2, selectedStage, selectedMode, true);
 };
 
@@ -209,12 +213,17 @@ $('btn-swap-chars').onclick = () => {
   combat.setRunning(false);
 };
 
+function setTouchMode(enabled: boolean): void {
+  touchUi.classList.toggle('active', enabled);
+  document.body.classList.toggle('touch-mode', enabled);
+}
+
 $('btn-touch').onclick = () => {
-  touchUi.classList.toggle('active');
+  setTouchMode(!touchUi.classList.contains('active'));
 };
 
 if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
-  touchUi.classList.add('active');
+  setTouchMode(true);
 }
 
 document.querySelectorAll<HTMLButtonElement>('#action-dock button[data-act]').forEach(btn => {
@@ -242,8 +251,19 @@ function syncKeys(): void {
   combat.input.guard = keys.has('ShiftLeft') || keys.has('ShiftRight');
 }
 
+let lastTapLeft = 0;
+let lastTapRight = 0;
+
 window.addEventListener('keydown', e => {
   if (e.repeat) return;
+  const now = performance.now();
+  if (e.code === 'KeyA' || e.code === 'ArrowLeft') {
+    if (now - lastTapLeft < 240) combat.triggerStepDash(-1);
+    lastTapLeft = now;
+  } else if (e.code === 'KeyD' || e.code === 'ArrowRight') {
+    if (now - lastTapRight < 240) combat.triggerStepDash(1);
+    lastTapRight = now;
+  }
   keys.add(e.code);
   syncKeys();
 
@@ -342,3 +362,26 @@ document.querySelectorAll<HTMLButtonElement>('#touch-ui button[data-t]').forEach
 });
 
 renderGrids();
+
+// Optional URL preset params (e.g. ?p1=goku&p2=frieza&f1=2&stage=namek&play=1)
+const params = new URLSearchParams(window.location.search);
+if (params.has('p1')) selectedP1 = params.get('p1')!;
+if (params.has('p2')) selectedP2 = params.get('p2')!;
+if (params.has('stage')) selectedStage = params.get('stage') as StageId3D;
+if (params.get('touch') === '1') setTouchMode(true);
+if (params.get('play') === '1') {
+  renderGrids();
+  screenSelect.classList.remove('active');
+  hudEl.classList.add('active');
+  combat.startMatch(selectedP1, selectedP2, selectedStage, selectedMode, true);
+  combat.setForms(Number(params.get('f1') || 0), Number(params.get('f2') || 0));
+  const demo = params.get('demo');
+  if (demo === 'beam') {
+    setTimeout(() => combat.triggerAction('sp1'), 350);
+  } else if (demo === 'combo') {
+    setTimeout(() => combat.triggerAction('dash'), 180);
+    setTimeout(() => combat.triggerAction('light'), 620);
+    setTimeout(() => combat.triggerAction('light'), 820);
+    setTimeout(() => combat.triggerAction('light'), 1020);
+  }
+}
