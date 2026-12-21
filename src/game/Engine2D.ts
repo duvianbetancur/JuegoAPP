@@ -1,6 +1,7 @@
 import { FighterDef3D, Form3D, Move3D, getFighterDef3D } from './Roster3D';
 import { SpriteEngine2D } from './SpriteEngine2D';
-import { computePose, drawSlicedAnimeRig, drawAnimeVectorRig } from './Puppet2D';
+import { GlbStage3D } from './GlbStage3D';
+import { computePose, drawSlicedAnimeRig, drawAnimeVectorRig, PoseParams } from './Puppet2D';
 
 export type StageId3D = 'tournament_of_power' | 'namek' | 'wasteland' | 'time_chamber';
 
@@ -78,6 +79,7 @@ interface Afterimage {
   alpha: number;
   def: FighterDef3D;
   form: Form3D;
+  pose: PoseParams;
 }
 
 interface Beam2D {
@@ -146,6 +148,14 @@ class Fighter2D {
   public vy = 0;
   public facing: 1 | -1 = 1;
   public jumpsLeft = 2;
+  public airDashesLeft = 1;
+  public dashTimer = 0;
+  public dashDir: 1 | -1 = 1;
+  public bufferedAction: {
+    act: 'light' | 'heavy' | 'kiblast' | 'sp1' | 'sp2' | 'ult' | 'dash' | 'vanish' | 'transform';
+    formIdx?: number;
+    ttl: number;
+  } | null = null;
 
   public maxHp: number;
   public hp: number;
@@ -191,6 +201,29 @@ class Fighter2D {
       this.state === 'charge' ||
       this.state === 'guard'
     );
+  }
+
+  public canCancelInto(act: string): boolean {
+    if (this.canAct()) return true;
+    const p = this.actionDur > 0 ? this.stateTimer / this.actionDur : 0;
+    const ready = this.hitApplied || p >= 0.42;
+    if (!ready) return false;
+    if (this.state === 'light1' || this.state === 'light2' || this.state === 'light3') {
+      return act === 'light' || act === 'heavy' || act === 'kiblast' || act === 'sp1' || act === 'sp2' || act === 'ult' || act === 'vanish';
+    }
+    if (this.state === 'light4') {
+      return act === 'sp1' || act === 'sp2' || act === 'ult' || act === 'vanish';
+    }
+    if (this.state === 'heavy') {
+      return act === 'dash' || act === 'sp1' || act === 'sp2' || act === 'ult' || act === 'vanish';
+    }
+    if (this.state === 'kiblast') {
+      return act === 'dash' || act === 'sp1' || act === 'sp2' || act === 'ult' || act === 'vanish';
+    }
+    if (this.state === 'superdash' && this.hitApplied) {
+      return act === 'light' || act === 'heavy' || act === 'kiblast' || act === 'sp1' || act === 'vanish';
+    }
+    return false;
   }
 }
 
@@ -272,6 +305,7 @@ export class Engine2D {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private sprites = new SpriteEngine2D();
+  private stage3D!: GlbStage3D;
   private sfx = new SoundFX2D();
 
   private p1!: Fighter2D;
@@ -342,6 +376,7 @@ export class Engine2D {
   constructor(canvas: HTMLCanvasElement, onHudUpdate: (snap: HudSnapshot3D) => void) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d')!;
+    this.stage3D = new GlbStage3D(canvas);
     this.onHudUpdate = onHudUpdate;
 
     this.onResize();
@@ -356,6 +391,7 @@ export class Engine2D {
     this.canvas.width = Math.round(window.innerWidth * dpr);
     this.canvas.height = Math.round(window.innerHeight * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (this.stage3D) this.stage3D.resize();
   }
 
   public startMatch(
@@ -388,16 +424,18 @@ export class Engine2D {
     this.p2.y = 0;
     this.p2.facing = -1;
 
-    // Preload sprites immediately
-    this.sprites.getRig(this.p1.def, this.p1.form);
-    this.sprites.getRig(this.p2.def, this.p2.form);
-
     if (active) this.showAnnouncer('¡FIGHT! • FIGHTERZ 2D HD', 1.2);
     this.emitHud();
   }
 
   public setRunning(active: boolean): void {
     this.running = active;
+  }
+
+  public setForms(f1Idx: number, f2Idx: number): void {
+    if (f1Idx >= 0 && f1Idx < this.p1.def.forms.length) this.p1.formIdx = f1Idx;
+    if (f2Idx >= 0 && f2Idx < this.p2.def.forms.length) this.p2.formIdx = f2Idx;
+    this.emitHud();
   }
 
   public resetPositions(): void {
@@ -413,7 +451,6 @@ export class Engine2D {
   public transformRival(): void {
     if (!this.running || this.cineActive) return;
     this.p2.formIdx = (this.p2.formIdx + 1) % this.p2.def.forms.length;
-    this.sprites.getRig(this.p2.def, this.p2.form);
     this.spawnBurst(this.p2.x, this.p2.y + 110, hexStr(this.p2.form.auraColor), 22);
     this.sfx.play('transform');
     this.showAnnouncer(`⚡ RIVAL: ${this.p2.form.name.toUpperCase()}`, 0.95);
@@ -443,11 +480,44 @@ export class Engine2D {
 
   public triggerJump(): void {
     if (!this.running || this.matchOver || this.cineActive) return;
-    if (!this.p1.canAct() || this.p1.jumpsLeft <= 0) return;
-    this.p1.vy = 860;
-    this.p1.jumpsLeft--;
-    this.p1.state = 'jump';
-    this.spawnBurst(this.p1.x, this.p1.y + 10, '#80e5ff', 6);
+    const f = this.p1;
+    // Air Tech / Recovery out of late hitstun!
+    if (f.state === 'hit' && f.y > 15 && f.actionDur > 0 && f.stateTimer >= f.actionDur * 0.65) {
+      f.state = 'jump';
+      f.stateTimer = 0;
+      f.vy = 460;
+      f.vx = this.input.moveX * 360;
+      this.spawnBurst(f.x, f.y + 90, '#ffffff', 10);
+      return;
+    }
+    if (!f.canAct() || f.jumpsLeft <= 0) return;
+    f.vy = 880;
+    f.dashTimer = 0;
+    f.jumpsLeft--;
+    f.state = 'jump';
+    this.spawnBurst(f.x, f.y + 10, '#80e5ff', 6);
+  }
+
+  public triggerStepDash(dir: 1 | -1): void {
+    if (!this.running || this.matchOver || this.cineActive) return;
+    const f = this.p1;
+    if (!f.canAct()) return;
+    if (f.y > 6) {
+      if (f.airDashesLeft <= 0) return;
+      f.airDashesLeft--;
+      f.dashTimer = 0.20;
+      f.dashDir = dir;
+      f.vx = dir * 1260 * f.form.spdMult;
+      f.vy = 70;
+      f.state = 'jump';
+    } else {
+      f.dashTimer = 0.22;
+      f.dashDir = dir;
+      f.vx = dir * 1180 * f.form.spdMult;
+      f.state = 'walk';
+    }
+    this.spawnBurst(f.x, f.y + 85, hexStr(f.form.auraColor), 8);
+    this.sfx.play('vanish');
   }
 
   public triggerAction(
@@ -455,6 +525,15 @@ export class Engine2D {
     formIndex?: number
   ): void {
     if (!this.running || this.matchOver || this.cineActive) return;
+    // Air Tech on light attack in late hitstun
+    if (act === 'light' && this.p1.state === 'hit' && this.p1.y > 15 && this.p1.actionDur > 0 && this.p1.stateTimer >= this.p1.actionDur * 0.65) {
+      this.triggerJump();
+      return;
+    }
+    if (!this.p1.canCancelInto(act)) {
+      this.p1.bufferedAction = { act, formIdx: formIndex, ttl: 0.16 };
+      return;
+    }
     this.performAction(this.p1, this.p2, act, formIndex);
   }
 
@@ -470,7 +549,10 @@ export class Engine2D {
         return;
       }
       f.ki = Math.max(0, f.ki - 14);
-      this.ghosts.push({ x: f.x, y: f.y, facing: f.facing, color: '#00e5ff', alpha: 0.85, def: f.def, form: f.form });
+      this.ghosts.push({
+        x: f.x, y: f.y, facing: f.facing, color: '#00e5ff', alpha: 0.72, def: f.def, form: f.form,
+        pose: computePose(f.state, f.stateTimer, f.actionDur, this.clockTime, f.def)
+      });
       this.spawnBurst(f.x, f.y + 105, '#00e5ff', 10);
       const behind = opp.x >= f.x ? 1 : -1;
       f.x = Math.max(-WORLD_HALF_W, Math.min(WORLD_HALF_W, opp.x + behind * 105));
@@ -487,26 +569,36 @@ export class Engine2D {
       return;
     }
 
-    if (!f.canAct()) return;
+    if (!f.canCancelInto(act)) return;
+    f.dashTimer = 0;
 
     if (act === 'light') {
+      f.facing = opp.x >= f.x ? 1 : -1;
       f.comboStep = (f.comboStep % 4) + 1;
       f.comboResetTimer = 0.95;
       f.state = `light${f.comboStep}` as AnimState2D;
       f.stateTimer = 0;
-      f.actionDur = f.comboStep === 4 ? 0.32 : 0.2;
+      f.actionDur = f.comboStep === 4 ? 0.30 : 0.19;
       f.hitApplied = false;
-      f.vx = f.facing * 420;
-      if (f.y > 10) f.vy = Math.max(f.vy, 240);
+      const dist = Math.abs(opp.x - f.x);
+      const lunge = dist < 240 ? Math.min(640, Math.max(360, dist * 2.8)) : 420;
+      f.vx = f.facing * lunge;
+      if (f.y > 10) {
+        const dy = opp.y - f.y;
+        f.vy = Math.max(150, Math.min(340, 180 + dy * 2.2));
+      }
       return;
     }
 
     if (act === 'heavy') {
+      f.facing = opp.x >= f.x ? 1 : -1;
       f.state = 'heavy';
       f.stateTimer = 0;
-      f.actionDur = 0.36;
+      f.actionDur = 0.34;
       f.hitApplied = false;
-      f.vx = f.facing * 280;
+      const dist = Math.abs(opp.x - f.x);
+      f.vx = f.facing * (dist < 220 ? Math.min(540, Math.max(280, dist * 2.2)) : 280);
+      if (f.y > 10) f.vy = Math.max(f.vy, 180);
       return;
     }
 
@@ -606,9 +698,6 @@ export class Engine2D {
       f.state = 'transform';
       f.stateTimer = 0;
       f.actionDur = 1.35;
-
-      // Preload target sprite immediately
-      this.sprites.getRig(f.def, targetForm);
 
       this.cineActive = true;
       this.cineMode = 'transform';
@@ -732,7 +821,7 @@ export class Engine2D {
 
     this.aiTimer -= dt;
     if (this.aiTimer > 0) return;
-    this.aiTimer = 0.24 + Math.random() * 0.3;
+    this.aiTimer = 0.62 + Math.random() * 0.58;
 
     const dist = Math.abs(this.p2.x - this.p1.x);
     if (!this.p2.canAct()) return;
@@ -792,6 +881,27 @@ export class Engine2D {
       if (f.comboResetTimer <= 0) f.comboStep = 0;
     }
 
+    if (f.bufferedAction) {
+      f.bufferedAction.ttl -= dt;
+      if (f.canCancelInto(f.bufferedAction.act)) {
+        const buf = f.bufferedAction;
+        f.bufferedAction = null;
+        this.performAction(f, opp, buf.act, buf.formIdx);
+      } else if (f.bufferedAction.ttl <= 0) {
+        f.bufferedAction = null;
+      }
+    }
+
+    if (f.dashTimer > 0) {
+      f.dashTimer -= dt;
+      if (Math.random() < 0.55) {
+        this.ghosts.push({
+          x: f.x, y: f.y, facing: f.facing, color: hexStr(f.form.auraColor), alpha: 0.42, def: f.def, form: f.form,
+          pose: computePose(f.state, f.stateTimer, f.actionDur, this.clockTime, f.def)
+        });
+      }
+    }
+
     if (f.canAct()) f.facing = opp.x >= f.x ? 1 : -1;
 
     if (f.isPlayer && this.running && !this.matchOver && !this.cineActive) {
@@ -827,15 +937,20 @@ export class Engine2D {
         f.state = 'guard';
         f.vx *= 0.8;
       } else if (f.canAct()) {
-        const spd = 560 * f.form.spdMult;
-        if (Math.abs(this.input.moveX) > 0.1) {
-          f.vx += (this.input.moveX * spd - f.vx) * Math.min(1, dt * 16);
+        if (f.dashTimer > 0) {
+          f.vx = f.dashDir * (f.y > 6 ? 1260 : 1180) * f.form.spdMult;
           f.state = f.y > 4 ? 'jump' : 'walk';
         } else {
-          f.vx *= Math.pow(0.008, dt);
-          if (f.y > 4) f.state = 'jump';
-          else if (this.input.crouch) f.state = 'crouch';
-          else f.state = 'idle';
+          const spd = 610 * f.form.spdMult;
+          if (Math.abs(this.input.moveX) > 0.1) {
+            f.vx += (this.input.moveX * spd - f.vx) * Math.min(1, dt * 18);
+            f.state = f.y > 4 ? 'jump' : 'walk';
+          } else {
+            f.vx *= Math.pow(0.008, dt);
+            if (f.y > 4) f.state = 'jump';
+            else if (this.input.crouch) f.state = 'crouch';
+            else f.state = 'idle';
+          }
         }
       }
     } else if (!f.isPlayer && f.state === 'charge') {
@@ -851,27 +966,34 @@ export class Engine2D {
         const dy = opp.y - f.y;
         const dist = Math.hypot(dx, dy);
         if (Math.random() < 0.45) {
-          this.ghosts.push({ x: f.x, y: f.y, facing: f.facing, color: hexStr(f.form.auraColor), alpha: 0.5, def: f.def, form: f.form });
+          this.ghosts.push({
+            x: f.x, y: f.y, facing: f.facing, color: hexStr(f.form.auraColor), alpha: 0.45, def: f.def, form: f.form,
+            pose: computePose(f.state, f.stateTimer, f.actionDur, this.clockTime, f.def)
+          });
         }
         if (dist > 95) {
-          const spd = 1350 * f.form.spdMult;
+          const spd = 1580 * f.form.spdMult;
           f.vx = (dx / dist) * spd;
           f.vy = (dy / dist) * spd;
         } else {
           if (!f.hitApplied) {
             f.hitApplied = true;
-            this.applyHit(f, opp, 46 * f.form.atkMult, 320, 380, false);
+            f.airDashesLeft = 1;
+            this.applyHit(f, opp, 46 * f.form.atkMult, 280, 400, false);
           }
           f.state = f.y > 4 ? 'jump' : 'idle';
           f.vx *= 0.25;
-          f.vy = Math.max(f.vy, 240);
+          f.vy = Math.max(f.vy, 300);
         }
       } else if (f.state === 'rush') {
         const dx = opp.x - f.x;
         const dy = opp.y - f.y;
         const dist = Math.hypot(dx, dy);
         if (Math.random() < 0.5) {
-          this.ghosts.push({ x: f.x, y: f.y, facing: f.facing, color: hexStr(f.form.auraColor), alpha: 0.55, def: f.def, form: f.form });
+          this.ghosts.push({
+            x: f.x, y: f.y, facing: f.facing, color: hexStr(f.form.auraColor), alpha: 0.48, def: f.def, form: f.form,
+            pose: computePose(f.state, f.stateTimer, f.actionDur, this.clockTime, f.def)
+          });
         }
         if (dist > 100) {
           f.vx = (dx / dist) * 1300;
@@ -881,15 +1003,16 @@ export class Engine2D {
           this.applyHit(f, opp, f.activeMove.dmg * f.form.atkMult, 760, 520, true);
         }
       } else if (f.state.startsWith('light') || f.state === 'heavy') {
-        if (!f.hitApplied && p >= 0.36) {
+        if (!f.hitApplied && p >= 0.32) {
           f.hitApplied = true;
-          const dist = Math.hypot(opp.x - f.x, opp.y - f.y);
-          if (dist < 160) {
+          const dx = Math.abs(opp.x - f.x);
+          const dy = Math.abs(opp.y - f.y);
+          if (dx < 178 && dy < 135) {
             const isLauncher = f.state === 'heavy';
             const isFinisher = f.state === 'light4';
-            const dmg = (isLauncher ? 72 : isFinisher ? 58 : 34) * f.form.atkMult;
-            const kbX = isLauncher ? 320 : isFinisher ? 820 : 220;
-            const kbY = isLauncher ? 860 : isFinisher ? 380 : f.y > 10 ? 320 : 60;
+            const dmg = (isLauncher ? 74 : isFinisher ? 60 : 35) * f.form.atkMult;
+            const kbX = isLauncher ? 260 : isFinisher ? 840 : 200;
+            const kbY = isLauncher ? 920 : isFinisher ? 380 : f.y > 10 ? 340 : 60;
             this.applyHit(f, opp, dmg, kbX, kbY, isLauncher || isFinisher);
           }
         }
@@ -911,7 +1034,12 @@ export class Engine2D {
       }
     }
 
-    const gravScale = f.state === 'superdash' || f.state === 'beamFire' || f.state === 'beamCharge' || f.state === 'ultimate' ? 0 : 1;
+    const gravScale =
+      f.state === 'superdash' || f.state === 'beamFire' || f.state === 'beamCharge' || f.state === 'ultimate' || (f.dashTimer > 0 && f.y > 6)
+        ? 0
+        : f.y > 10 && (f.state.startsWith('light') || f.state === 'heavy')
+          ? 0.22
+          : 1;
     f.vy += GRAVITY * gravScale * dt;
     f.x += f.vx * dt;
     f.y += f.vy * dt;
@@ -920,6 +1048,7 @@ export class Engine2D {
       f.y = 0;
       f.vy = 0;
       f.jumpsLeft = 2;
+      f.airDashesLeft = 1;
     }
     if (f.y > 580) {
       f.y = 580;
@@ -1002,24 +1131,28 @@ export class Engine2D {
     }
   }
 
-  // === 2D HD FIGHTERZ RENDERER ===
-  private render(): void {
+  // === 2.5D FIGHTERZ RENDERER (3D GLB STAGE + CEL-SHADED VFX OVERLAY) ===
+  private render(dt = 0.016): void {
     const ctx = this.ctx;
     const W = window.innerWidth;
     const H = window.innerHeight;
+    ctx.clearRect(0, 0, W, H);
 
-    // 1. Dynamic 2D Camera
+    // 1. Dynamic Responsive 2D Camera (adapts cleanly to portrait phones, landscape APK, tablets & desktop)
+    const viewScale = Math.max(0.46, Math.min(1.3, Math.min(W / 960, H / 540)));
     let targetX = (this.p1.x + this.p2.x) * 0.5;
     let targetY = 120 + (this.p1.y + this.p2.y) * 0.35;
-    let targetZoom = 1.0;
+    let targetZoom = viewScale;
 
     if (this.cineActive && this.cineFighter) {
       targetX = this.cineFighter.x;
       targetY = this.cineFighter.y + 120;
-      targetZoom = 1.48;
+      targetZoom = viewScale * 1.44;
     } else {
       const dist = Math.abs(this.p1.x - this.p2.x);
-      targetZoom = Math.max(0.68, Math.min(1.12, 920 / (dist + 480)));
+      const fitW = (W * 0.78) / (dist + 340);
+      const hitZoom = this.hitStopTimer > 0 ? 1.09 : 1.0;
+      targetZoom = Math.max(0.38, Math.min(viewScale * 1.18, fitW, viewScale * 1.1) * hitZoom);
     }
 
     this.camX += (targetX - this.camX) * 0.14;
@@ -1029,13 +1162,17 @@ export class Engine2D {
     const sx = this.shakeTimer > 0 ? (Math.random() - 0.5) * this.shakeAmp : 0;
     const sy = this.shakeTimer > 0 ? (Math.random() - 0.5) * this.shakeAmp : 0;
 
-    // 2. Stage Background
-    this.drawStage(ctx, W, H);
+    // 2. Stage Background (Modern 3D Three.js Stage + .GLB Cel-Shaded Fighters OR 2D fallback)
+    if (this.stage3D.active) {
+      this.stage3D.render(dt, this.stage, this.camX, this.camY, this.camZoom, sx, sy, this.p1, this.p2);
+    } else {
+      this.drawStage(ctx, W, H);
+    }
 
     // 3. Dramatic Anime Speed-Lines during Supers & Transformations!
     if (this.cineActive) {
       ctx.save();
-      ctx.fillStyle = 'rgba(4, 7, 18, 0.58)';
+      ctx.fillStyle = this.stage3D.active ? 'rgba(4, 7, 18, 0.18)' : 'rgba(4, 7, 18, 0.58)';
       ctx.fillRect(0, 0, W, H);
       ctx.translate(W / 2, H / 2);
       ctx.strokeStyle = this.cineColor;
@@ -1052,24 +1189,43 @@ export class Engine2D {
       ctx.restore();
     }
 
-    // 4. World-Space Transform (Ground at 79% screen height!)
+    // 4. World-Space Transform (locked pixel-for-pixel to 3D WebGL plane when stage3D is active!)
     ctx.save();
-    const groundScreenY = H * 0.79;
-    ctx.translate(W * 0.5 + sx, groundScreenY + sy);
-    ctx.scale(this.camZoom, this.camZoom);
-    ctx.translate(-this.camX, this.camY - 120);
+    if (this.stage3D.active) {
+      const p0 = this.stage3D.projectWorldToScreen(this.camX, 0);
+      const px = this.stage3D.projectWorldToScreen(this.camX + 100, 0);
+      const scaleX = Math.max(0.25, Math.abs(px.x - p0.x) / 100);
+      ctx.translate(p0.x, p0.y);
+      ctx.scale(scaleX, p0.scale);
+      ctx.translate(-this.camX, 0);
+    } else {
+      const groundScreenY = H * (H < 480 ? 0.77 : 0.79);
+      ctx.translate(W * 0.5 + sx, groundScreenY + sy);
+      ctx.scale(this.camZoom, this.camZoom);
+      ctx.translate(-this.camX, this.camY - 120);
+    }
 
-    // Draw Afterimage Ghosts
+    // Draw Afterimage Ghosts / FighterZ Dash Speed-Streaks
     for (const g of this.ghosts) {
-      const rig = this.sprites.getRig(g.def, g.form);
-      if (!rig) continue;
       ctx.save();
-      ctx.globalAlpha = Math.max(0, g.alpha);
-      ctx.translate(g.x, -g.y);
-      ctx.scale(g.facing, 1);
-      const h = 238 * g.def.scale;
-      const w = h * (rig.w / rig.h);
-      ctx.drawImage(rig.full, -w / 2, -h, w, h);
+      ctx.globalAlpha = Math.max(0, g.alpha * 0.65);
+      if (this.stage3D.active) {
+        // Sleek DBFZ energy speed-streaks instead of flat 2D vector clones over 3D models
+        ctx.strokeStyle = g.color;
+        ctx.lineWidth = 3.5;
+        ctx.lineCap = 'round';
+        for (let i = 0; i < 4; i++) {
+          const sy = -g.y - 45 - i * 42;
+          ctx.beginPath();
+          ctx.moveTo(g.x - g.facing * (30 + i * 16), sy);
+          ctx.lineTo(g.x + g.facing * 24, sy);
+          ctx.stroke();
+        }
+      } else {
+        ctx.translate(g.x, -g.y);
+        ctx.scale(g.facing, 1);
+        drawAnimeVectorRig(ctx, g.def, g.form, g.pose, false);
+      }
       ctx.restore();
     }
 
@@ -1077,29 +1233,39 @@ export class Engine2D {
     this.drawFighter2D(ctx, this.p1);
     this.drawFighter2D(ctx, this.p2);
 
-    // Draw Beams
+    // Draw Beams (DBFZ Multi-Layered Energy Blast + Spiraling Shockwave Rings)
     for (const b of this.beams) {
       const ratio = Math.max(0, b.life / b.maxLife);
-      const rad = b.radius * (0.55 + ratio * 0.65);
-      const len = 1500 * b.dirX;
+      const rad = b.radius * (0.58 + ratio * 0.7);
+      const len = 1550 * b.dirX;
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      // Outer colored beam
       ctx.fillStyle = b.color;
-      ctx.globalAlpha = 0.72;
+      ctx.globalAlpha = 0.78;
       ctx.fillRect(b.dirX > 0 ? b.x : b.x + len, -b.y - rad, Math.abs(len), rad * 2);
-      // Blinding white inner core
       ctx.fillStyle = '#ffffff';
-      ctx.globalAlpha = 0.95;
-      ctx.fillRect(b.dirX > 0 ? b.x : b.x + len, -b.y - rad * 0.45, Math.abs(len), rad * 0.9);
-      // Origin energy sphere
+      ctx.globalAlpha = 0.96;
+      ctx.fillRect(b.dirX > 0 ? b.x : b.x + len, -b.y - rad * 0.48, Math.abs(len), rad * 0.96);
+
+      // Traveling DBFZ shockwave rings along the beam!
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 3.5;
+      for (let r = 0; r < 4; r++) {
+        const rx = b.x + b.dirX * (((this.clockTime * 1600 + r * 260) % 1040));
+        ctx.globalAlpha = 0.72 * ratio;
+        ctx.beginPath();
+        ctx.ellipse(rx, -b.y, 16, rad * 1.38, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Origin energy flare
       ctx.beginPath();
-      ctx.arc(b.x, -b.y, rad * 1.35, 0, Math.PI * 2);
+      ctx.arc(b.x, -b.y, rad * 1.48, 0, Math.PI * 2);
       ctx.fillStyle = b.color;
-      ctx.globalAlpha = 0.85;
+      ctx.globalAlpha = 0.88;
       ctx.fill();
       ctx.beginPath();
-      ctx.arc(b.x, -b.y, rad * 0.75, 0, Math.PI * 2);
+      ctx.arc(b.x, -b.y, rad * 0.82, 0, Math.PI * 2);
       ctx.fillStyle = '#ffffff';
       ctx.fill();
       ctx.restore();
@@ -1122,27 +1288,65 @@ export class Engine2D {
       ctx.restore();
     }
 
-    // Draw Hit Sparks (Comic Anime Star Flash!)
+    // Draw Hit Sparks (DBFZ Tournament Cel-Shaded Starburst + Tilted Shockwave + Cross Slash!)
     for (const sp of this.sparks) {
-      const r = sp.size * (1.2 - sp.life / sp.maxLife);
+      const prog = 1 - Math.max(0, sp.life / sp.maxLife);
+      const alpha = Math.max(0, sp.life / sp.maxLife);
+      const r = sp.size * (0.48 + prog * 1.28);
       ctx.save();
       ctx.translate(sp.x, -sp.y);
-      ctx.globalAlpha = Math.max(0, sp.life / sp.maxLife);
+      ctx.globalAlpha = alpha;
+
+      // Tilted DBFZ perspective shockwave ring
       ctx.strokeStyle = sp.color;
-      ctx.lineWidth = 4;
+      ctx.lineWidth = Math.max(2, 6.5 * alpha);
       ctx.beginPath();
-      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, r * 1.32, r * 0.74, -0.35, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.fillStyle = '#ffffff';
+
+      // Bold gold/colored anime starburst with crisp dark orange outline
+      ctx.fillStyle = sp.color === '#ffffff' ? '#ffea00' : sp.color;
+      ctx.strokeStyle = '#ff6d00';
+      ctx.lineWidth = 2.5;
       ctx.beginPath();
-      for (let i = 0; i < 8; i++) {
-        const a = (i * Math.PI) / 4;
-        const rad = i % 2 === 0 ? r * 1.15 : r * 0.35;
+      const spikes = 10;
+      for (let i = 0; i < spikes * 2; i++) {
+        const a = (i * Math.PI) / spikes + 0.25;
+        const rad = i % 2 === 0 ? r * (i % 4 === 0 ? 1.48 : 0.95) : r * 0.3;
         if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
         else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
       }
       ctx.closePath();
       ctx.fill();
+      ctx.stroke();
+
+      // Diagonal DBFZ anime cross-slash flash
+      ctx.fillStyle = '#ffffff';
+      for (const ang of [0.42, -1.15]) {
+        ctx.save();
+        ctx.rotate(ang);
+        ctx.beginPath();
+        ctx.moveTo(-r * 1.65, 0);
+        ctx.quadraticCurveTo(0, -r * 0.18, r * 1.65, 0);
+        ctx.quadraticCurveTo(0, r * 0.18, -r * 1.65, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Flying tapered impact sparks
+      ctx.strokeStyle = '#ffe57f';
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 3.2;
+      for (let k = 0; k < 8; k++) {
+        const ang = (k / 8) * Math.PI * 2 + sp.x * 0.05;
+        const d0 = r * (0.8 + prog * 0.65);
+        const d1 = d0 + r * 0.62;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(ang) * d0, Math.sin(ang) * d0);
+        ctx.lineTo(Math.cos(ang) * d1, Math.sin(ang) * d1);
+        ctx.stroke();
+      }
       ctx.restore();
     }
 
@@ -1212,13 +1416,32 @@ export class Engine2D {
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, W, gY);
 
-      ctx.fillStyle = '#99582e';
       for (let i = -1; i <= 5; i++) {
         const mx = i * 260 - (this.camX * 0.22) % 260;
-        ctx.fillRect(mx, gY - 170 - (i % 2) * 50, 110, 220);
+        const mh = 155 + (i % 2) * 55;
+        // Stepped Canyon Mesa silhouette + cliff shadow face
+        ctx.fillStyle = '#a35d32';
+        ctx.beginPath();
+        ctx.moveTo(mx - 12, gY);
+        ctx.lineTo(mx + 14, gY - mh);
+        ctx.lineTo(mx + 96, gY - mh);
+        ctx.lineTo(mx + 122, gY);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#753f1e';
+        ctx.beginPath();
+        ctx.moveTo(mx + 62, gY - mh);
+        ctx.lineTo(mx + 96, gY - mh);
+        ctx.lineTo(mx + 122, gY);
+        ctx.lineTo(mx + 72, gY);
+        ctx.closePath();
+        ctx.fill();
       }
       ctx.fillStyle = '#ba7e4d';
       ctx.fillRect(0, gY, W, H - gY);
+      ctx.fillStyle = '#995c30';
+      ctx.fillRect(0, gY, W, 4);
     } else {
       // Habitación del Tiempo
       ctx.fillStyle = '#eef3fa';
@@ -1239,12 +1462,11 @@ export class Engine2D {
   }
 
   private drawFighter2D(ctx: CanvasRenderingContext2D, f: Fighter2D): void {
-    const rig = this.sprites.getRig(f.def, f.form);
     const auraCol = hexStr(f.form.auraColor);
     const isCharging = f.state === 'charge' || f.state === 'transform';
     const showAura = isCharging || f.sparking || f.formIdx > 0 || f.state === 'superdash' || f.state === 'ultimate';
     const damaged = f.hp < f.maxHp * 0.5;
-    const pose = computePose(f.state, f.stateTimer, f.actionDur, this.clockTime);
+    const pose = computePose(f.state, f.stateTimer, f.actionDur, this.clockTime, f.def);
 
     // Ground Contact Shadow
     ctx.save();
@@ -1258,63 +1480,145 @@ export class Engine2D {
     ctx.save();
     ctx.translate(f.x, -f.y);
 
-    // 1. Layered 2D Anime Aura Flames & Rising Energy Rings behind fighter!
+    // 1. Sleek FighterZ Anime Aura (soft ambient rim during combat, blazing flame burst on Charge/Transform/Sparking!)
     if (showAura) {
       const t = this.clockTime;
-      const mult = f.state === 'transform' ? 1.5 : isCharging || f.sparking ? 1.25 : 0.92;
+      const intenseAura = isCharging || f.sparking || f.state === 'ultimate' || f.state === 'beamCharge';
+      const mult = f.state === 'transform' ? 1.32 : intenseAura ? 1.15 : 0.85;
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      for (let layer = 0; layer < 2; layer++) {
-        ctx.fillStyle = layer === 0 ? auraCol : '#ffffff';
-        ctx.globalAlpha = layer === 0 ? 0.52 : 0.3;
-        const w = (layer === 0 ? 96 : 58) * mult;
-        const h = (layer === 0 ? 275 : 225) * mult;
-        ctx.beginPath();
-        ctx.moveTo(-w, 0);
-        for (let i = -3; i <= 3; i++) {
-          const px = (i / 3) * w;
-          const flick = Math.sin(t * 26 + i * 2.1 + layer) * 24;
-          const py = -h * (1 - Math.abs(i) * 0.16) + flick;
-          ctx.lineTo(px, py);
+
+      // Soft radial core glow behind character (never opaque blocky cones!)
+      const radGlow = ctx.createRadialGradient(0, -118, 12, 0, -118, 138 * mult);
+      radGlow.addColorStop(0, auraCol);
+      radGlow.addColorStop(0.55, auraCol);
+      radGlow.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.globalAlpha = intenseAura ? 0.36 : 0.16;
+      ctx.fillStyle = radGlow;
+      ctx.beginPath();
+      ctx.ellipse(0, -118, 86 * mult, 136 * mult, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (intenseAura) {
+        const maxH = 260 * mult;
+        const auraGrad = ctx.createLinearGradient(0, 0, 0, -maxH);
+        auraGrad.addColorStop(0, auraCol);
+        auraGrad.addColorStop(0.65, auraCol);
+        auraGrad.addColorStop(1, 'rgba(0,0,0,0)');
+
+        ctx.fillStyle = auraGrad;
+        ctx.globalAlpha = 0.28;
+        for (let fIdx = -2; fIdx <= 2; fIdx++) {
+          const bx = fIdx * 24 * mult;
+          const fh = (245 - Math.abs(fIdx) * 32) * mult + Math.sin(t * 24 + fIdx * 1.9) * 16;
+          const fw = (40 - Math.abs(fIdx) * 5) * mult;
+          ctx.beginPath();
+          ctx.moveTo(bx - fw, 4);
+          ctx.quadraticCurveTo(bx - fw * 0.68, -fh * 0.55, bx + Math.sin(t * 18 + fIdx) * 8, -fh);
+          ctx.quadraticCurveTo(bx + fw * 0.68, -fh * 0.55, bx + fw, 4);
+          ctx.closePath();
+          ctx.fill();
         }
-        ctx.lineTo(w, 0);
-        ctx.closePath();
-        ctx.fill();
-      }
-      if (isCharging || f.sparking) {
         ctx.strokeStyle = auraCol;
-        ctx.lineWidth = 3;
+        ctx.lineWidth = 2.6;
         for (let r = 0; r < 3; r++) {
           const cyc = (t * 2.2 + r * 0.33) % 1;
-          ctx.globalAlpha = (1 - cyc) * 0.75;
+          ctx.globalAlpha = (1 - cyc) * 0.68;
           ctx.beginPath();
-          ctx.ellipse(0, -cyc * 210, 62 + cyc * 32, 14, 0, 0, Math.PI * 2);
+          ctx.ellipse(0, -cyc * 210, 62 + cyc * 32, 13, 0, 0, Math.PI * 2);
           ctx.stroke();
         }
       }
       ctx.restore();
     }
 
-    // 2. Articulated 2D Anime Fighter Rendering (Sliced HD Sprite Rig OR Full Vector Anime Rig!)
+    // 2. Fighter Body: in 3D WebGL mode, NEVER show the ugly 2D geometric vector puppet while .fbx models load!
     ctx.scale(f.facing, 1);
-
-    if (rig) {
-      drawSlicedAnimeRig(ctx, rig, f.def, pose, f.state);
-    } else {
-      drawAnimeVectorRig(ctx, f.def, f.form, pose, damaged);
+    const slotIdx: 0 | 1 = f.isPlayer ? 0 : 1;
+    if (!this.stage3D.hasGlb(slotIdx)) {
+      const rig = this.sprites.getRig(f.def, f.form);
+      if (rig) {
+        drawSlicedAnimeRig(ctx, rig, f.def, pose, f.state, f.stateTimer, f.actionDur);
+      } else if (!this.stage3D.active) {
+        drawAnimeVectorRig(ctx, f.def, f.form, pose, damaged);
+      } else {
+        // Sleek pulsing Ki loading sphere while real 3D .fbx finishes loading
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const pr = 26 + Math.sin(this.clockTime * 12) * 5;
+        ctx.fillStyle = auraCol;
+        ctx.globalAlpha = 0.45;
+        ctx.beginPath();
+        ctx.ellipse(0, -110, pr * 1.1, pr * 2.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
     }
 
-    // Attack Slash / Kick Arc during combos & 2H launcher!
-    if (f.state.startsWith('light') || f.state === 'heavy') {
+    // DBFZ Tapered Crescent Slash / Kick Swoosh + Motion Speed-Lines
+    if (f.state.startsWith('light') || f.state === 'heavy' || f.state === 'rush') {
       const isKick = f.state === 'light3' || f.state === 'light4';
+      const isHeavy = f.state === 'heavy';
+      const arcCol = isHeavy ? '#ffea00' : f.formIdx > 0 ? auraCol : '#7ce8ff';
+      const cx = isKick ? 46 : isHeavy ? 34 : 50;
+      const cy = isKick ? -102 : isHeavy ? -156 : -132;
+      const rad = isKick ? 74 : isHeavy ? 82 : 58;
+      const a0 = isKick ? -0.95 : isHeavy ? -1.75 : -0.75;
+      const a1 = isKick ? 0.68 : isHeavy ? 0.15 : 0.72;
+      const amid = (a0 + a1) * 0.5;
+      const thick = isHeavy ? 18 : 13;
+
       ctx.save();
-      ctx.strokeStyle = f.state === 'heavy' ? '#ffea00' : '#ffffff';
-      ctx.lineWidth = 6;
+      ctx.globalCompositeOperation = 'lighter';
+      // Tapered polygon crescent (razor-sharp tips!)
+      ctx.fillStyle = arcCol;
+      ctx.globalAlpha = 0.72;
       ctx.beginPath();
-      if (isKick) ctx.arc(54, -95, 62, -1.0, 0.7);
-      else if (f.state === 'heavy') ctx.arc(44, -155, 68, -1.6, 0.2);
-      else ctx.arc(56, -130, 52, -0.8, 0.8);
-      ctx.stroke();
+      ctx.moveTo(cx + Math.cos(a0) * rad, cy + Math.sin(a0) * rad);
+      ctx.quadraticCurveTo(cx + Math.cos(amid) * (rad + thick), cy + Math.sin(amid) * (rad + thick), cx + Math.cos(a1) * rad, cy + Math.sin(a1) * rad);
+      ctx.quadraticCurveTo(cx + Math.cos(amid) * (rad - thick * 0.45), cy + Math.sin(amid) * (rad - thick * 0.45), cx + Math.cos(a0) * rad, cy + Math.sin(a0) * rad);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.globalAlpha = 0.92;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a0 + 0.1) * rad, cy + Math.sin(a0 + 0.1) * rad);
+      ctx.quadraticCurveTo(cx + Math.cos(amid) * (rad + thick * 0.45), cy + Math.sin(amid) * (rad + thick * 0.45), cx + Math.cos(a1 - 0.1) * rad, cy + Math.sin(a1 - 0.1) * rad);
+      ctx.quadraticCurveTo(cx + Math.cos(amid) * (rad - thick * 0.15), cy + Math.sin(amid) * (rad - thick * 0.15), cx + Math.cos(a0 + 0.1) * rad, cy + Math.sin(a0 + 0.1) * rad);
+      ctx.closePath();
+      ctx.fill();
+
+      // Speed-lines behind striker
+      ctx.strokeStyle = '#ffffff';
+      ctx.globalAlpha = 0.48;
+      ctx.lineWidth = 2.5;
+      for (let s = 0; s < 3; s++) {
+        const sy = -175 + s * 48;
+        ctx.beginPath();
+        ctx.moveTo(-92 - s * 10, sy);
+        ctx.lineTo(-22 - s * 6, sy);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Super Dash Conical Energy Aura Cone
+    if (f.state === 'superdash') {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const sdGrad = ctx.createLinearGradient(85, -110, -135, -110);
+      sdGrad.addColorStop(0, '#ffffff');
+      sdGrad.addColorStop(0.35, auraCol);
+      sdGrad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = sdGrad;
+      ctx.globalAlpha = 0.45;
+      ctx.beginPath();
+      ctx.moveTo(95, -115);
+      ctx.lineTo(-135, -185);
+      ctx.lineTo(-135, -45);
+      ctx.closePath();
+      ctx.fill();
       ctx.restore();
     }
 
@@ -1338,35 +1642,57 @@ export class Engine2D {
 
     ctx.restore();
 
-    // 3. Crisp 2D Jagged Anime Lightning (SSJ2, SSJ3, SSB, MUI, Ultra Ego, Beast, Sparking!)
+    // 3. Sleek Perimeter Anime Lightning (outer halo arcs with white core, never scribbling over face!)
     if (showAura && (f.form.lightning || f.sparking || f.state === 'transform')) {
+      const lCol = f.form.id === 'ultra_ego' ? '#e080ff' : f.form.id === 'beast' ? '#ff4081' : '#70f0ff';
+      const arcCount = f.state === 'charge' || f.state === 'transform' || f.sparking ? 4 : 2;
       ctx.save();
       ctx.translate(f.x, -f.y);
-      ctx.strokeStyle = f.form.id === 'ultra_ego' ? '#e080ff' : f.form.id === 'beast' ? '#ff4081' : '#80f0ff';
-      ctx.lineWidth = 2.6;
-      for (let b = 0; b < 4; b++) {
-        let lx = (Math.random() - 0.5) * 120;
-        let ly = -30 - Math.random() * 190;
-        ctx.beginPath();
-        ctx.moveTo(lx, ly);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      for (let b = 0; b < arcCount; b++) {
+        const side = b % 2 === 0 ? -1 : 1;
+        let lx = side * (46 + Math.random() * 26);
+        let ly = -35 - Math.random() * 145;
+        const pts: [number, number][] = [[lx, ly]];
         for (let s = 0; s < 4; s++) {
-          lx += (Math.random() - 0.5) * 52;
-          ly += (Math.random() - 0.5) * 52;
-          ctx.lineTo(lx, ly);
+          lx += (s % 2 === 0 ? 1 : -1) * (14 + Math.random() * 22);
+          ly += (Math.random() - 0.52) * 34;
+          pts.push([lx, ly]);
         }
+        ctx.strokeStyle = lCol;
+        ctx.globalAlpha = 0.52;
+        ctx.lineWidth = 3.8;
+        ctx.beginPath();
+        pts.forEach(([px, py], i) => (i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
+        ctx.stroke();
+
+        ctx.strokeStyle = '#ffffff';
+        ctx.globalAlpha = 0.9;
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        pts.forEach(([px, py], i) => (i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
         ctx.stroke();
       }
       ctx.restore();
     }
 
-    // 4. Guard Energy Barrier
+    // 4. DBFZ Hexagonal Ki Guard Barrier
     if (f.state === 'guard') {
       ctx.save();
+      ctx.translate(f.x, -f.y - 115);
       ctx.strokeStyle = '#00e5ff';
-      ctx.fillStyle = 'rgba(0, 229, 255, 0.22)';
-      ctx.lineWidth = 4;
+      ctx.fillStyle = 'rgba(0, 229, 255, 0.18)';
+      ctx.lineWidth = 3.5;
       ctx.beginPath();
-      ctx.arc(f.x, -f.y - 115, 118, 0, Math.PI * 2);
+      for (let i = 0; i < 6; i++) {
+        const a = (i * Math.PI) / 3;
+        const px = Math.cos(a) * 116;
+        const py = Math.sin(a) * 116;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
       ctx.restore();
@@ -1439,7 +1765,7 @@ export class Engine2D {
 
     if (this.hitStopTimer > 0) {
       this.hitStopTimer -= dt;
-      this.render();
+      this.render(dt);
       return;
     }
 
@@ -1480,7 +1806,7 @@ export class Engine2D {
     }
 
     this.updateVfx(dt);
-    this.render();
+    this.render(dt);
 
     this.hudTimer += dt;
     if (this.hudTimer >= 0.05) {
