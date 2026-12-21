@@ -13,7 +13,7 @@ jobs:
       - name: Descargar código
         uses: actions/checkout@v4
 
-      - name: Configurar Node.js 20
+      - name: Configurar Node.js 24
         uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -23,6 +23,51 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21'
+
+      - name: Descargar modelos 3D FBX si faltan
+        run: |
+          if [ ! -f "package.json" ] && [ -d "SUBIR_A_GITHUB" ]; then
+            cd SUBIR_A_GITHUB
+          fi
+          if [ ! -f "public/models/manifest.json" ]; then
+            git clone --depth 1 https://github.com/arora-r/Dragon-Ball-Z-Character-Models.git /tmp/dbz-models
+            mkdir -p public/models
+            node -e '
+              const fs = require("fs"), path = require("path");
+              const map = {
+                piccolo: "Piccolo",
+                vegeta: "Vegeta (Good)",
+                vegeta_ssj: "Vegeta (SSJ)",
+                gogeta_ssj4: "Gogeta (SSJ4)",
+                goku_ssj: "Goku (SSJ)",
+                goku: "Goku",
+                frieza: "Frieza (Final)",
+                bardock: "Bardock",
+                broly: "Broly",
+                gohan: "Gohan (Adult)",
+                trunks_ssj: "Trunks (Future SSJ)",
+                trunks: "Trunks (Future)",
+                goku_ssj3: "Goku (SSJ3)",
+                cell: "Cell (Perfect)",
+                vegito: "Vegito"
+              };
+              const manifest = {};
+              for (const [id, folder] of Object.entries(map)) {
+                const src = path.join("/tmp/dbz-models/Characters", folder);
+                const dst = path.join("public/models", id);
+                fs.mkdirSync(dst, { recursive: true });
+                for (const f of fs.readdirSync(src)) {
+                  const sf = path.join(src, f);
+                  if (fs.statSync(sf).isFile()) {
+                    fs.copyFileSync(sf, path.join(dst, f));
+                    if (f.toLowerCase().endsWith(".fbx")) manifest[id] = `/models/${id}/${f}`;
+                  }
+                }
+              }
+              fs.writeFileSync("public/models/manifest.json", JSON.stringify(manifest, null, 2));
+              console.log("Modelos listos:", Object.keys(manifest).length);
+            '
+          fi
 
       - name: Compilar juego y generar APK Android
         run: |
