@@ -29,7 +29,7 @@ jobs:
           if [ ! -f "package.json" ] && [ -d "SUBIR_A_GITHUB" ]; then
             cd SUBIR_A_GITHUB
           fi
-          if [ ! -f "public/models/manifest.json" ]; then
+          if [ ! -f "public/models/goku/GOK_000.fbx" ] || [ ! -f "public/models/vegeta/untitled.fbx" ]; then
             git clone --depth 1 https://github.com/arora-r/Dragon-Ball-Z-Character-Models.git /tmp/dbz-models
             mkdir -p public/models
             node -e '
